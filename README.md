@@ -59,7 +59,7 @@ sudo apt install -y \
 
 `libbpf-dev` must provide libbpf ≥ 1.1 (`pkg-config --modversion libbpf`).
 `libc++-19-dev` is required because the loader uses `<format>` from
-C++23, which `libstdc++-12` (Debian default) does not ship — see
+C++20, which `libstdc++-12` (Debian default) does not ship — see
 `mint/impl-notes.md` for the deviation log. `ansible` is optional — it only
 gates the `T_ANSIBLE_PLAYBOOK_SYNTAX` ctest (skipped silently if absent).
 

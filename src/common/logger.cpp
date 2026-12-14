@@ -42,9 +42,12 @@ std::atomic<Format> g_format = Format::Text;
 std::once_flag g_init_once;
 /* When the env-var carries an unknown value, the lazy init queues a one-shot
  * WARN to fire AFTER the format is set to Text — emitting it from inside
- * call_once would recurse into emit() before initialization completes. */
-bool        g_emit_unknown_warn = false;
-std::string g_unknown_warn_value;
+ * call_once would recurse into emit() before initialization completes.
+ * Atomic: every thread leaving call_once checks the flag; exchange() lets
+ * exactly one of them claim the WARN. Release/acquire on the flag publishes
+ * g_unknown_warn_value to the claiming thread. */
+std::atomic<bool> g_emit_unknown_warn = false;
+std::string       g_unknown_warn_value;
 
 [[nodiscard]] constexpr std::string_view level_str(Level lvl) noexcept
 {
@@ -81,7 +84,7 @@ void init_format()
      * re-enter init_format. */
     g_format.store(Format::Text, std::memory_order_relaxed);
     g_unknown_warn_value = value;
-    g_emit_unknown_warn  = true;
+    g_emit_unknown_warn.store(true, std::memory_order_release);
 }
 
 /* Write a string to stderr via fprintf — never throws. Failure (e.g. closed
@@ -235,24 +238,30 @@ void emit(Level                              level,
     }
 
     /* If lazy init flagged an unknown env value, fire the one-shot WARN now
-     * via the regular code path. We clear the flag BEFORE the re-entrant
+     * via the regular code path. We claim the flag BEFORE the re-entrant
      * emit() so recursion is bounded to exactly one extra call. */
-    if (g_emit_unknown_warn) {
-        g_emit_unknown_warn = false;
-        const std::string warn_msg = std::format(
-            "xdpfilter: WARN: unknown XDPMF_LOG_FORMAT value '{}', "
-            "defaulting to 'text'",
-            g_unknown_warn_value);
-        const Field warn_fields[] = {
-            Field{"value", std::string_view{g_unknown_warn_value}},
-        };
-        /* iface=nullopt (process-scoped). Use the normal emit path so the
-         * WARN itself respects the (now Text) format. */
-        emit(Level::Warn,
-             "logger.warn.unknown_log_format",
-             std::nullopt,
-             warn_msg,
-             warn_fields);
+    if (g_emit_unknown_warn.exchange(false, std::memory_order_acquire)) {
+        /* std::format may throw (bad_alloc); swallow it like emit_json does —
+         * losing this WARN is better than std::terminate from a noexcept
+         * emit(). The caller's own event below is still emitted. */
+        try {
+            const std::string warn_msg = std::format(
+                "xdpfilter: WARN: unknown XDPMF_LOG_FORMAT value '{}', "
+                "defaulting to 'text'",
+                g_unknown_warn_value);
+            const Field warn_fields[] = {
+                Field{"value", std::string_view{g_unknown_warn_value}},
+            };
+            /* iface=nullopt (process-scoped). Use the normal emit path so the
+             * WARN itself respects the (now Text) format. */
+            emit(Level::Warn,
+                 "logger.warn.unknown_log_format",
+                 std::nullopt,
+                 warn_msg,
+                 warn_fields);
+        } catch (...) {
+            /* swallow */
+        }
     }
 
     if (g_format.load(std::memory_order_relaxed) == Format::Json) {
