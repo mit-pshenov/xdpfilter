@@ -22,6 +22,10 @@ set(_XDPMF_BPF_ARCH_DEFINE "-D__TARGET_ARCH_x86")
 # inherited flags without re-checking the sanitizer-isolation invariant
 # (clang -target bpf has no userspace ASAN runtime; a leaked -fsanitize=
 # flag would either fail compile or produce an unloadable BPF object).
+#
+# -fms-extensions: vmlinux.h generated from newer kernels embeds tagged structs
+# without a member name (`struct ns_tree;` inside another struct). Without the
+# flag clang drops such members and warns; with it they are laid out properly.
 function(add_bpf_object name source)
     set(obj ${CMAKE_BINARY_DIR}/${name}.bpf.o)
 
@@ -37,6 +41,7 @@ function(add_bpf_object name source)
                 -target bpf
                 -O2 -g
                 -Wall -Wextra
+                -fms-extensions -Wno-microsoft-anon-tag
                 ${_XDPMF_BPF_ARCH_DEFINE}
                 -I${CMAKE_SOURCE_DIR}/include
                 -I${CMAKE_SOURCE_DIR}/src

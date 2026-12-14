@@ -36,8 +36,8 @@ on:
 
 jobs:
   build-and-test:
-    # Pinned: ubuntu-latest moved to 26.04, whose kernel BTF and stock systemd
-    # units emit warnings that T_BUILD and T_SYSTEMD_UNIT_SYNTAX reject.
+    # Pinned: ubuntu-latest moved to 26.04, whose stock systemd units emit
+    # deprecation notices that T_SYSTEMD_UNIT_SYNTAX rejects.
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
